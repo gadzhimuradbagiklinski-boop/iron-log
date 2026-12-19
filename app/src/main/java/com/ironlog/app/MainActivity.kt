@@ -340,7 +340,6 @@ private fun NumberCell(value: String, modifier: Modifier, onChange: (String) -> 
         value = value, onValueChange = onChange, modifier = modifier.height(52.dp),
         singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, color = MainText),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        contentPadding = PaddingValues(0.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Accent, unfocusedBorderColor = SurfaceLight, focusedTextColor = MainText, unfocusedTextColor = MainText)
     )
 }
