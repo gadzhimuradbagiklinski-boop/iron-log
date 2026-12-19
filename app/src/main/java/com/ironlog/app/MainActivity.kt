@@ -82,8 +82,7 @@ fun IronLogApp() {
                 Spacer(Modifier.height(12.dp))
                 when (selectedTab) {
                     0 -> {
-                        Text("ТВОЙ ПРОГРЕСС.
-ТВОИ ПРАВИЛА.", fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Black, color = Ink)
+                        Text("ТВОЙ ПРОГРЕСС.\\nТВОИ ПРАВИЛА.", fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Black, color = Ink)
                         Spacer(Modifier.height(24.dp))
                         Text("ТРЕНИРОВКИ", fontSize = 11.sp, letterSpacing = 2.sp, color = Muted)
                         Spacer(Modifier.height(10.dp))
