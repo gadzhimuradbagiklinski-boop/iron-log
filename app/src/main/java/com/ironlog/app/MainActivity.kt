@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +43,17 @@ private val Catalog = listOf(
     "Жим штанги стоя","Жим гантелей сидя","Подъём гантелей в стороны","Сгибание рук со штангой","Молотки с гантелями","Разгибание рук на блоке",
     "Французский жим","Подъём на носки","Планка","Скручивания","Гиперэкстензия","Беговая дорожка","Велотренажёр","Эллиптический тренажёр","Гребной тренажёр"
 )
+private val MuscleGroups = listOf("Все", "Грудь", "Спина", "Ноги", "Плечи", "Руки", "Пресс", "Кардио")
+private fun exerciseGroup(name: String): String = when (name) {
+    in listOf("Жим штанги лёжа", "Жим гантелей лёжа", "Жим гантелей на наклонной скамье", "Разведение гантелей лёжа", "Отжимания от пола", "Сведение рук в тренажёре") -> "Грудь"
+    in listOf("Становая тяга", "Румынская тяга", "Тяга штанги в наклоне", "Тяга верхнего блока", "Горизонтальная тяга", "Подтягивания", "Гиперэкстензия") -> "Спина"
+    in listOf("Приседания со штангой", "Фронтальные приседания", "Жим ногами", "Выпады с гантелями", "Разгибание ног", "Сгибание ног", "Подъём на носки") -> "Ноги"
+    in listOf("Жим штанги стоя", "Жим гантелей сидя", "Подъём гантелей в стороны") -> "Плечи"
+    in listOf("Сгибание рук со штангой", "Молотки с гантелями", "Разгибание рук на блоке", "Французский жим") -> "Руки"
+    in listOf("Планка", "Скручивания") -> "Пресс"
+    in listOf("Беговая дорожка", "Велотренажёр", "Эллиптический тренажёр", "Гребной тренажёр") -> "Кардио"
+    else -> "Другое"
+}
 data class SetLine(val weight: String, val reps: String)
 data class ExerciseLog(val name: String, val sets: List<SetLine>)
 data class Workout(val id: Long, val name: String, val date: Long, val exercises: List<ExerciseLog>) {
@@ -141,10 +154,26 @@ fun IronLogApp(context: Context) {
                         Spacer(Modifier.height(16.dp)); Text("БИБЛИОТЕКА", fontSize = 28.sp, fontWeight = FontWeight.Black)
                         Text(Catalog.size.toString() + " упражнений", color = Muted, fontSize = 13.sp)
                         var query by remember { mutableStateOf("") }
+                        var selectedGroup by remember { mutableStateOf("Все") }
                         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Поиск упражнения") }, singleLine = true)
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MuscleGroups.forEach { group ->
+                                FilterChip(selected = selectedGroup == group, onClick = { selectedGroup = group }, label = { Text(group) })
+                            }
+                        }
+                        val filteredExercises = Catalog.filter {
+                            it.contains(query, true) && (selectedGroup == "Все" || exerciseGroup(it) == selectedGroup)
+                        }
+                        Text("${filteredExercises.size} упражнений", color = Muted, fontSize = 12.sp)
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(Catalog.filter { it.contains(query, true) }) { item ->
-                                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) { Text(item, Modifier.fillMaxWidth().padding(13.dp)) }
+                            items(filteredExercises) { item ->
+                                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                    Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(item, Modifier.weight(1f))
+                                        Text(exerciseGroup(item), color = Muted, fontSize = 11.sp)
+                                    }
+                                }
                             }
                         }
                     }
