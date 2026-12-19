@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
@@ -59,6 +61,39 @@ data class ExerciseLog(val name: String, val sets: List<SetLine>)
 data class Workout(val id: Long, val name: String, val date: Long, val exercises: List<ExerciseLog>) {
     val volume: Double get() = exercises.sumOf { e -> e.sets.sumOf { (it.weight.toDoubleOrNull() ?: 0.0) * (it.reps.toDoubleOrNull() ?: 0.0) } }
 }
+private fun encodeWorkouts(list: List<Workout>): String {
+    val a = JSONArray()
+    list.forEach { w ->
+        val ea = JSONArray()
+        w.exercises.forEach { e ->
+            val sa = JSONArray()
+            e.sets.forEach { set -> sa.put(JSONObject().put("weight", set.weight).put("reps", set.reps)) }
+            ea.put(JSONObject().put("name", e.name).put("sets", sa))
+        }
+        a.put(JSONObject().put("id", w.id).put("name", w.name).put("date", w.date).put("exercises", ea))
+    }
+    return JSONObject().put("format", "IRON_LOG_BACKUP").put("version", 1).put("exportedAt", System.currentTimeMillis()).put("workouts", a).toString(2)
+}
+private fun decodeWorkouts(json: String): List<Workout> {
+    val root = JSONObject(json)
+    require(root.optString("format") == "IRON_LOG_BACKUP") { "Это не резервная копия IRON LOG." }
+    require(root.optInt("version", -1) == 1) { "Версия резервной копии не поддерживается." }
+    val a = root.getJSONArray("workouts")
+    require(a.length() <= 10000) { "Слишком много записей в файле." }
+    return (0 until a.length()).map { i ->
+        val w = a.getJSONObject(i)
+        val ea = w.getJSONArray("exercises")
+        val es = (0 until ea.length()).map { j ->
+            val e = ea.getJSONObject(j)
+            val sa = e.getJSONArray("sets")
+            ExerciseLog(e.getString("name"), (0 until sa.length()).map { k ->
+                val set = sa.getJSONObject(k)
+                SetLine(set.getString("weight"), set.getString("reps"))
+            })
+        }
+        Workout(w.getLong("id"), w.getString("name"), w.getLong("date"), es)
+    }
+}
 private fun load(context: Context): List<Workout> = try {
     val a = JSONArray(context.getSharedPreferences("iron_log", 0).getString("workouts", "[]"))
     (0 until a.length()).map { i ->
@@ -66,24 +101,15 @@ private fun load(context: Context): List<Workout> = try {
         val es = (0 until ea.length()).map { j ->
             val e = ea.getJSONObject(j); val sa = e.getJSONArray("sets")
             ExerciseLog(e.getString("name"), (0 until sa.length()).map { k ->
-                val s = sa.getJSONObject(k); SetLine(s.getString("weight"), s.getString("reps"))
+                val set = sa.getJSONObject(k); SetLine(set.getString("weight"), set.getString("reps"))
             })
         }
         Workout(w.getLong("id"), w.getString("name"), w.getLong("date"), es)
     }
 } catch (_: Exception) { emptyList() }
 private fun save(context: Context, list: List<Workout>) {
-    val a = JSONArray()
-    list.forEach { w ->
-        val ea = JSONArray()
-        w.exercises.forEach { e ->
-            val sa = JSONArray()
-            e.sets.forEach { s -> sa.put(JSONObject().put("weight", s.weight).put("reps", s.reps)) }
-            ea.put(JSONObject().put("name", e.name).put("sets", sa))
-        }
-        a.put(JSONObject().put("id", w.id).put("name", w.name).put("date", w.date).put("exercises", ea))
-    }
-    context.getSharedPreferences("iron_log", 0).edit().putString("workouts", a.toString()).apply()
+    val root = JSONObject(encodeWorkouts(list))
+    context.getSharedPreferences("iron_log", 0).edit().putString("workouts", root.getJSONArray("workouts").toString()).apply()
 }
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { IronLogApp(this) } }
@@ -100,6 +126,21 @@ fun IronLogApp(context: Context) {
     var logs by remember { mutableStateOf(listOf<ExerciseLog>()) }
     var seconds by remember { mutableIntStateOf(0) }
     var running by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<List<Workout>?>(null) }
+    var importError by remember { mutableStateOf<String?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) try {
+            context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(encodeWorkouts(workouts)) }
+                ?: throw IllegalStateException("Не удалось создать файл.")
+        } catch (e: Exception) { importError = "Не удалось сохранить копию: " + (e.localizedMessage ?: "ошибка записи") }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) try {
+            val json = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: throw IllegalStateException("Не удалось открыть файл.")
+            pendingImport = decodeWorkouts(json)
+        } catch (e: Exception) { importError = "Файл не удалось прочитать: " + (e.localizedMessage ?: "неверный формат") }
+    }
     fun persist(value: List<Workout>) { workouts = value; save(context, value) }
     LaunchedEffect(running, seconds) {
         while (running && seconds > 0) { delay(1000); seconds-- }
@@ -130,7 +171,11 @@ fun IronLogApp(context: Context) {
                             Metric("ОБЪЁМ", "%.0f кг".format(workouts.sumOf { it.volume }), Modifier.weight(1f))
                         }
                         Spacer(Modifier.height(18.dp))
-                        Text("ИСТОРИЯ", fontSize = 11.sp, letterSpacing = 2.sp, color = Muted)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("ИСТОРИЯ", Modifier.weight(1f), fontSize = 11.sp, letterSpacing = 2.sp, color = Muted)
+                            TextButton(onClick = { exportLauncher.launch("iron-log-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".json") }) { Text("ЭКСПОРТ") }
+                            TextButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/json", "application/octet-stream")) }) { Text("ИМПОРТ") }
+                        }
                         if (workouts.isEmpty()) Empty("Пока нет тренировок", "Нажми +, чтобы записать первую тренировку.")
                         else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                             items(workouts.sortedByDescending { it.date }, key = { it.id }) { w ->
@@ -195,6 +240,19 @@ fun IronLogApp(context: Context) {
                 }
             }
         }
+        if (pendingImport != null) AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text("Восстановить резервную копию?") },
+            text = { Text("Текущие записи: " + workouts.size + ". В файле тренировок: " + pendingImport!!.size + ". Восстановление заменит текущую историю.") },
+            confirmButton = { TextButton(onClick = { persist(pendingImport!!); pendingImport = null }) { Text("ВОССТАНОВИТЬ") } },
+            dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("ОТМЕНА") } }
+        )
+        if (importError != null) AlertDialog(
+            onDismissRequest = { importError = null },
+            title = { Text("Ошибка резервной копии") },
+            text = { Text(importError!!) },
+            confirmButton = { TextButton(onClick = { importError = null }) { Text("ПОНЯТНО") } }
+        )
         if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text(if (editingId == null) "Новая тренировка" else "Редактировать тренировку") }, text = {
             Column(Modifier.heightIn(max = 500.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Название") }, singleLine = true)
