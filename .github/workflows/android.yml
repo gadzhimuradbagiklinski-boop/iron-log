@@ -22,10 +22,12 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
-        run: gradle assembleDebug
-      - name: Upload APK
+      - name: Run unit tests and build APKs
+        run: gradle testDebugUnitTest assembleDebug assembleRelease
+      - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: iron-log-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: iron-log-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release-unsigned.apk
