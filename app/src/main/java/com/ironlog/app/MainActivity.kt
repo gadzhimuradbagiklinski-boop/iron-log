@@ -1,15 +1,18 @@
 package com.ironlog.app
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,145 +20,210 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val Ink = Color(0xFF17191B)
-private val Paper = Color(0xFFF4F4F1)
+private val Paper = Color(0xFFF2F2EF)
 private val Muted = Color(0xFF777A7B)
 private val Accent = Color(0xFFE04F3F)
-
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent { IronLogApp() }
-    }
+private val Catalog = listOf(
+    "Жим штанги лёжа","Жим гантелей лёжа","Жим гантелей на наклонной скамье","Разведение гантелей лёжа","Отжимания от пола","Сведение рук в тренажёре",
+    "Приседания со штангой","Фронтальные приседания","Жим ногами","Выпады с гантелями","Разгибание ног","Сгибание ног",
+    "Становая тяга","Румынская тяга","Тяга штанги в наклоне","Тяга верхнего блока","Горизонтальная тяга","Подтягивания",
+    "Жим штанги стоя","Жим гантелей сидя","Подъём гантелей в стороны","Сгибание рук со штангой","Молотки с гантелями","Разгибание рук на блоке",
+    "Французский жим","Подъём на носки","Планка","Скручивания","Гиперэкстензия","Беговая дорожка","Велотренажёр","Эллиптический тренажёр","Гребной тренажёр"
+)
+data class SetLine(val weight: String, val reps: String)
+data class ExerciseLog(val name: String, val sets: List<SetLine>)
+data class Workout(val id: Long, val name: String, val date: Long, val exercises: List<ExerciseLog>) {
+    val volume: Double get() = exercises.sumOf { e -> e.sets.sumOf { (it.weight.toDoubleOrNull() ?: 0.0) * (it.reps.toDoubleOrNull() ?: 0.0) } }
 }
-
+private fun load(context: Context): List<Workout> = try {
+    val a = JSONArray(context.getSharedPreferences("iron_log", 0).getString("workouts", "[]"))
+    (0 until a.length()).map { i ->
+        val w = a.getJSONObject(i); val ea = w.getJSONArray("exercises")
+        val es = (0 until ea.length()).map { j ->
+            val e = ea.getJSONObject(j); val sa = e.getJSONArray("sets")
+            ExerciseLog(e.getString("name"), (0 until sa.length()).map { k ->
+                val s = sa.getJSONObject(k); SetLine(s.getString("weight"), s.getString("reps"))
+            })
+        }
+        Workout(w.getLong("id"), w.getString("name"), w.getLong("date"), es)
+    }
+} catch (_: Exception) { emptyList() }
+private fun save(context: Context, list: List<Workout>) {
+    val a = JSONArray()
+    list.forEach { w ->
+        val ea = JSONArray()
+        w.exercises.forEach { e ->
+            val sa = JSONArray()
+            e.sets.forEach { s -> sa.put(JSONObject().put("weight", s.weight).put("reps", s.reps)) }
+            ea.put(JSONObject().put("name", e.name).put("sets", sa))
+        }
+        a.put(JSONObject().put("id", w.id).put("name", w.name).put("date", w.date).put("exercises", ea))
+    }
+    context.getSharedPreferences("iron_log", 0).edit().putString("workouts", a.toString()).apply()
+}
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { IronLogApp(this) } }
+}
 @Composable
-fun IronLogApp() {
-    var selectedTab by remember { mutableStateOf(0) }
-    var workouts by remember { mutableStateOf(listOf<String>()) }
-    var showAdd by remember { mutableStateOf(false) }
-    var workoutName by remember { mutableStateOf("") }
-
-    MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = Ink,
-            secondary = Accent,
-            background = Paper,
-            surface = Color.White
-        )
-    ) {
-        Scaffold(
-            containerColor = Paper,
-            bottomBar = {
-                NavigationBar(containerColor = Color.White) {
-                    listOf("Журнал", "Упражнения", "Прогресс").forEachIndexed { index, label ->
-                        NavigationBarItem(
-                            selected = selectedTab == index,
-                            onClick = { selectedTab = index },
-                            icon = { Icon(Icons.Default.FitnessCenter, contentDescription = null) },
-                            label = { Text(label, fontSize = 11.sp) }
-                        )
-                    }
-                }
-            },
-            floatingActionButton = {
-                if (selectedTab == 0) {
-                    FloatingActionButton(
-                        onClick = { showAdd = true },
-                        containerColor = Ink,
-                        contentColor = Color.White
-                    ) { Icon(Icons.Default.Add, contentDescription = "Добавить тренировку") }
+fun IronLogApp(context: Context) {
+    var tab by remember { mutableIntStateOf(0) }
+    var workouts by remember { mutableStateOf(load(context)) }
+    var editing by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("Тренировка") }
+    var logs by remember { mutableStateOf(listOf<ExerciseLog>()) }
+    var seconds by remember { mutableIntStateOf(0) }
+    var running by remember { mutableStateOf(false) }
+    fun persist(value: List<Workout>) { workouts = value; save(context, value) }
+    LaunchedEffect(running, seconds) {
+        while (running && seconds > 0) { delay(1000); seconds-- }
+        if (seconds == 0) running = false
+    }
+    MaterialTheme(colorScheme = lightColorScheme(primary = Ink, secondary = Accent, background = Paper, surface = Color.White)) {
+        Scaffold(containerColor = Paper, bottomBar = {
+            NavigationBar(containerColor = Color.White) {
+                listOf("Журнал", "Упражнения", "Прогресс").forEachIndexed { i, label ->
+                    NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Icon(Icons.Default.FitnessCenter, null) }, label = { Text(label, fontSize = 11.sp) })
                 }
             }
-        ) { padding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(horizontal = 20.dp)
-            ) {
-                Spacer(Modifier.height(24.dp))
-                Text("IRON LOG", fontSize = 13.sp, letterSpacing = 3.sp, color = Muted)
-                Spacer(Modifier.height(12.dp))
-                when (selectedTab) {
+        }, floatingActionButton = {
+            if (tab == 0) FloatingActionButton(onClick = { name = "Тренировка"; logs = emptyList(); editing = true }, containerColor = Ink, contentColor = Color.White) {
+                Icon(Icons.Default.Add, contentDescription = "Добавить тренировку")
+            }
+        }) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 20.dp)) {
+                Spacer(Modifier.height(20.dp))
+                Text("IRON LOG", fontSize = 12.sp, letterSpacing = 3.sp, color = Muted)
+                when (tab) {
                     0 -> {
-                        Text("ТВОЙ ПРОГРЕСС.\\nТВОИ ПРАВИЛА.", fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Black, color = Ink)
-                        Spacer(Modifier.height(24.dp))
-                        Text("ТРЕНИРОВКИ", fontSize = 11.sp, letterSpacing = 2.sp, color = Muted)
-                        Spacer(Modifier.height(10.dp))
-                        if (workouts.isEmpty()) {
-                            EmptyState("Пока нет тренировок", "Нажми +, чтобы записать первую тренировку.")
-                        } else {
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(workouts) { name ->
-                                    Card(
-                                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(name, modifier = Modifier.padding(18.dp), fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(12.dp))
+                        Text("ТВОЯ РАБОТА.\nТВОЙ РЕЗУЛЬТАТ.", fontSize = 29.sp, lineHeight = 33.sp, fontWeight = FontWeight.Black, color = Ink)
+                        Spacer(Modifier.height(18.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Metric("ТРЕНИРОВКИ", workouts.size.toString(), Modifier.weight(1f))
+                            Metric("ОБЪЁМ", "%.0f кг".format(workouts.sumOf { it.volume }), Modifier.weight(1f))
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        Text("ИСТОРИЯ", fontSize = 11.sp, letterSpacing = 2.sp, color = Muted)
+                        if (workouts.isEmpty()) Empty("Пока нет тренировок", "Нажми +, чтобы записать первую тренировку.")
+                        else LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            items(workouts.sortedByDescending { it.date }, key = { it.id }) { w ->
+                                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+                                    Column(Modifier.fillMaxWidth().padding(15.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(w.name, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                                                Text(SimpleDateFormat("dd.MM.yyyy HH:mm", Locale("ru")).format(Date(w.date)), color = Muted, fontSize = 12.sp)
+                                            }
+                                            IconButton(onClick = { persist(workouts.filterNot { it.id == w.id }) }) { Icon(Icons.Default.Delete, "Удалить", tint = Muted) }
+                                        }
+                                        Text(w.exercises.size.toString() + " упражн. • " + w.exercises.sumOf { it.sets.size } + " подходов • " + "%.0f".format(w.volume) + " кг", color = Muted, fontSize = 12.sp)
+                                        w.exercises.forEach { e ->
+                                            Text("• " + e.name + ": " + e.sets.joinToString { it.weight + "×" + it.reps }, fontSize = 12.sp)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                     1 -> {
-                        Text("БИБЛИОТЕКА", fontSize = 28.sp, fontWeight = FontWeight.Black, color = Ink)
-                        Spacer(Modifier.height(16.dp))
-                        listOf("Жим лёжа", "Приседания со штангой", "Становая тяга", "Подтягивания", "Жим гантелей", "Планка").forEach {
-                            Card(
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color.White)
-                            ) { Text(it, modifier = Modifier.padding(16.dp)) }
+                        Spacer(Modifier.height(16.dp)); Text("БИБЛИОТЕКА", fontSize = 28.sp, fontWeight = FontWeight.Black)
+                        Text(Catalog.size.toString() + " упражнений", color = Muted, fontSize = 13.sp)
+                        var query by remember { mutableStateOf("") }
+                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Поиск упражнения") }, singleLine = true)
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(Catalog.filter { it.contains(query, true) }) { item ->
+                                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) { Text(item, Modifier.fillMaxWidth().padding(13.dp)) }
+                            }
                         }
                     }
                     else -> {
-                        Text("ПРОГРЕСС", fontSize = 28.sp, fontWeight = FontWeight.Black, color = Ink)
-                        Spacer(Modifier.height(16.dp))
-                        EmptyState("Статистика появится здесь", "Записывай тренировки, чтобы отслеживать результаты.")
+                        Spacer(Modifier.height(16.dp)); Text("ПРОГРЕСС", fontSize = 28.sp, fontWeight = FontWeight.Black)
+                        Metric("ВСЕГО ТРЕНИРОВОК", workouts.size.toString(), Modifier.fillMaxWidth())
+                        Metric("ОБЩИЙ ТОННАЖ", "%.1f кг".format(workouts.sumOf { it.volume }), Modifier.fillMaxWidth())
+                        Metric("ПОДХОДОВ", workouts.sumOf { w -> w.exercises.sumOf { it.sets.size } }.toString(), Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(14.dp)); Text("ЛИЧНЫЕ РЕКОРДЫ", fontSize = 11.sp, letterSpacing = 2.sp, color = Muted)
+                        workouts.flatMap { it.exercises }.groupBy { it.name }.forEach { (exercise, entries) ->
+                            val best = entries.flatMap { it.sets }.maxOfOrNull { it.weight.toDoubleOrNull() ?: 0.0 } ?: 0.0
+                            Text(exercise + " — " + "%.1f".format(best) + " кг", Modifier.padding(vertical = 5.dp), fontSize = 13.sp)
+                        }
+                        if (workouts.isEmpty()) Empty("Данных пока нет", "Сохрани тренировку, чтобы увидеть статистику.")
                     }
                 }
             }
         }
-
-        if (showAdd) {
-            AlertDialog(
-                onDismissRequest = { showAdd = false },
-                title = { Text("Новая тренировка") },
-                text = {
-                    OutlinedTextField(
-                        value = workoutName,
-                        onValueChange = { workoutName = it },
-                        label = { Text("Название тренировки") },
-                        singleLine = true
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        if (workoutName.isNotBlank()) workouts = workouts + workoutName.trim()
-                        workoutName = ""
-                        showAdd = false
-                    }) { Text("СОХРАНИТЬ") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showAdd = false }) { Text("ОТМЕНА") }
+        if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text("Новая тренировка") }, text = {
+            Column(Modifier.heightIn(max = 500.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Название") }, singleLine = true)
+                Text("УПРАЖНЕНИЯ", fontSize = 11.sp, color = Muted)
+                logs.forEachIndexed { i, e ->
+                    Text(e.name, fontWeight = FontWeight.Bold)
+                    e.sets.forEachIndexed { j, s ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text((j + 1).toString() + ".", Modifier.width(22.dp))
+                            OutlinedTextField(s.weight, { v -> logs = logs.toMutableList().also { a -> val b = a[i].sets.toMutableList(); b[j] = b[j].copy(weight = v); a[i] = a[i].copy(sets = b) } },
+                                Modifier.weight(1f), label = { Text("кг") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                            Spacer(Modifier.width(5.dp))
+                            OutlinedTextField(s.reps, { v -> logs = logs.toMutableList().also { a -> val b = a[i].sets.toMutableList(); b[j] = b[j].copy(reps = v); a[i] = a[i].copy(sets = b) } },
+                                Modifier.weight(1f), label = { Text("повт.") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                        }
+                    }
+                    Row {
+                        TextButton(onClick = { logs = logs.toMutableList().also { a -> a[i] = a[i].copy(sets = a[i].sets + SetLine("0", "10")) } }) { Text("+ подход") }
+                        TextButton(onClick = { logs = logs.filterIndexed { index, _ -> index != i } }) { Text("Убрать") }
+                    }
                 }
-            )
+                TextButton(onClick = { picker = true }) { Text("+ ДОБАВИТЬ УПРАЖНЕНИЕ") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Отдых: " + (seconds / 60) + ":" + "%02d".format(seconds % 60), color = Accent, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { seconds = 90; running = true }) { Text("90 сек") }
+                    TextButton(onClick = { running = !running }) { Text(if (running) "Пауза" else "Старт") }
+                    TextButton(onClick = { seconds = 0; running = false }) { Text("Сброс") }
+                }
+            }
+        }, confirmButton = {
+            TextButton(onClick = {
+                if (name.isNotBlank() && logs.isNotEmpty()) {
+                    val now = System.currentTimeMillis()
+                    persist(workouts + Workout(now, name.trim(), now, logs))
+                }
+                running = false; seconds = 0; editing = false
+            }) { Text("СОХРАНИТЬ") }
+        }, dismissButton = { TextButton(onClick = { editing = false }) { Text("ОТМЕНА") } })
+        if (picker) {
+            var query by remember { mutableStateOf("") }
+            var own by remember { mutableStateOf("") }
+            AlertDialog(onDismissRequest = { picker = false }, title = { Text("Добавить упражнение") }, text = {
+                Column(Modifier.heightIn(max = 420.dp)) {
+                    OutlinedTextField(query, { query = it }, label = { Text("Поиск") }, singleLine = true)
+                    OutlinedTextField(own, { own = it }, label = { Text("Своё упражнение") }, singleLine = true)
+                    TextButton(onClick = { if (own.isNotBlank()) { logs = logs + ExerciseLog(own.trim(), listOf(SetLine("0", "10"))); own = "" } }) { Text("Добавить своё") }
+                    LazyColumn { items(Catalog.filter { it.contains(query, true) }) { item ->
+                        Text(item, Modifier.fillMaxWidth().clickable { logs = logs + ExerciseLog(item, listOf(SetLine("0", "10"))); picker = false }.padding(9.dp))
+                    } }
+                }
+            }, confirmButton = { TextButton(onClick = { picker = false }) { Text("ГОТОВО") } })
         }
     }
 }
-
-@Composable
-private fun EmptyState(title: String, subtitle: String) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 34.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink)
-        Spacer(Modifier.height(8.dp))
-        Text(subtitle, fontSize = 13.sp, color = Muted)
+@Composable private fun Metric(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier.padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(13.dp)) {
+        Column(Modifier.padding(15.dp)) { Text(label, fontSize = 10.sp, letterSpacing = 1.sp, color = Muted); Text(value, fontSize = 21.sp, fontWeight = FontWeight.Black, color = Ink) }
+    }
+}
+@Composable private fun Empty(title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(top = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.height(8.dp)); Text(subtitle, fontSize = 13.sp, color = Muted)
     }
 }
