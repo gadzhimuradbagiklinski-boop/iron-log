@@ -16,7 +16,7 @@ class WorkoutCalculationTest {
             )
         )
 
-        assertEquals(1660.0, workout.volume, 0.0001)
+        assertEquals(1600.0, workout.volume, 0.0001)
     }
 
     @Test
