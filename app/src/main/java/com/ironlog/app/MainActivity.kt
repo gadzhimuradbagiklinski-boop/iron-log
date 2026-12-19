@@ -93,6 +93,8 @@ fun IronLogApp(context: Context) {
     var tab by remember { mutableIntStateOf(0) }
     var workouts by remember { mutableStateOf(load(context)) }
     var editing by remember { mutableStateOf(false) }
+    var editingId by remember { mutableStateOf<Long?>(null) }
+    var editingDate by remember { mutableLongStateOf(0L) }
     var picker by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("Тренировка") }
     var logs by remember { mutableStateOf(listOf<ExerciseLog>()) }
@@ -111,7 +113,7 @@ fun IronLogApp(context: Context) {
                 }
             }
         }, floatingActionButton = {
-            if (tab == 0) FloatingActionButton(onClick = { name = "Тренировка"; logs = emptyList(); editing = true }, containerColor = Ink, contentColor = Color.White) {
+            if (tab == 0) FloatingActionButton(onClick = { editingId = null; editingDate = 0L; name = "Тренировка"; logs = emptyList(); editing = true }, containerColor = Ink, contentColor = Color.White) {
                 Icon(Icons.Default.Add, contentDescription = "Добавить тренировку")
             }
         }) { pad ->
@@ -145,6 +147,7 @@ fun IronLogApp(context: Context) {
                                         w.exercises.forEach { e ->
                                             Text("• " + e.name + ": " + e.sets.joinToString { it.weight + "×" + it.reps }, fontSize = 12.sp)
                                         }
+                                        TextButton(onClick = { editingId = w.id; editingDate = w.date; name = w.name; logs = w.exercises.map { it.copy(sets = it.sets.toList()) }; editing = true }) { Text("РЕДАКТИРОВАТЬ") }
                                     }
                                 }
                             }
@@ -192,7 +195,7 @@ fun IronLogApp(context: Context) {
                 }
             }
         }
-        if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text("Новая тренировка") }, text = {
+        if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text(if (editingId == null) "Новая тренировка" else "Редактировать тренировку") }, text = {
             Column(Modifier.heightIn(max = 500.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Название") }, singleLine = true)
                 Text("УПРАЖНЕНИЯ", fontSize = 11.sp, color = Muted)
@@ -225,9 +228,11 @@ fun IronLogApp(context: Context) {
             TextButton(onClick = {
                 if (name.isNotBlank() && logs.isNotEmpty()) {
                     val now = System.currentTimeMillis()
-                    persist(workouts + Workout(now, name.trim(), now, logs))
+                    val id = editingId
+                    val updated = Workout(id ?: now, name.trim(), if (id == null) now else editingDate, logs)
+                    persist(if (id == null) workouts + updated else workouts.map { if (it.id == id) updated else it })
                 }
-                running = false; seconds = 0; editing = false
+                running = false; seconds = 0; editing = false; editingId = null; editingDate = 0L
             }) { Text("СОХРАНИТЬ") }
         }, dismissButton = { TextButton(onClick = { editing = false }) { Text("ОТМЕНА") } })
         if (picker) {
