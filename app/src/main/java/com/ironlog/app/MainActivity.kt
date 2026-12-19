@@ -1,11 +1,14 @@
 package com.ironlog.app
 
 import android.content.Context
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
@@ -23,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -43,16 +47,21 @@ private val Catalog = listOf(
     "Приседания со штангой","Фронтальные приседания","Жим ногами","Выпады с гантелями","Разгибание ног","Сгибание ног",
     "Становая тяга","Румынская тяга","Тяга штанги в наклоне","Тяга верхнего блока","Горизонтальная тяга","Подтягивания",
     "Жим штанги стоя","Жим гантелей сидя","Подъём гантелей в стороны","Сгибание рук со штангой","Молотки с гантелями","Разгибание рук на блоке",
-    "Французский жим","Подъём на носки","Планка","Скручивания","Гиперэкстензия","Беговая дорожка","Велотренажёр","Эллиптический тренажёр","Гребной тренажёр"
+    "Французский жим","Подъём на носки","Планка","Скручивания","Гиперэкстензия","Беговая дорожка","Велотренажёр","Эллиптический тренажёр","Гребной тренажёр",
+    "Подтягивания обратным хватом","Подтягивания узким хватом","Подтягивания широким хватом","Австралийские подтягивания","Подтягивания с паузой",
+    "Отжимания узким хватом","Отжимания широким хватом","Отжимания с постановкой ног выше","Отжимания с постановкой рук выше","Отжимания с колен","Алмазные отжимания","Отжимания с хлопком","Отжимания на брусьях","Отжимания на кольцах","Отжимания в стойке на руках",
+    "Приседания с собственным весом","Приседания сумо","Болгарские выпады","Обратные выпады","Выпады вперёд","Пистолетик","Ягодичный мост","Ягодичный мост на одной ноге","Подъёмы на носки стоя","Прыжковые приседания","Берпи",
+    "Планка боковая","Планка с касанием плеч","Подъём коленей в висе","Подъём прямых ног в висе","Подъём ног лёжа","Велосипед","Русские скручивания","Обратные скручивания","Супермен","Альпинист",
+    "Выход силой на турнике","Подъём переворотом","Удержание уголка","L-sit","Ходьба на руках","Прыжки на скакалке"
 )
 private val MuscleGroups = listOf("Все", "Грудь", "Спина", "Ноги", "Плечи", "Руки", "Пресс", "Кардио")
 private fun exerciseGroup(name: String): String = when (name) {
-    in listOf("Жим штанги лёжа", "Жим гантелей лёжа", "Жим гантелей на наклонной скамье", "Разведение гантелей лёжа", "Отжимания от пола", "Сведение рук в тренажёре") -> "Грудь"
-    in listOf("Становая тяга", "Румынская тяга", "Тяга штанги в наклоне", "Тяга верхнего блока", "Горизонтальная тяга", "Подтягивания", "Гиперэкстензия") -> "Спина"
-    in listOf("Приседания со штангой", "Фронтальные приседания", "Жим ногами", "Выпады с гантелями", "Разгибание ног", "Сгибание ног", "Подъём на носки") -> "Ноги"
+    in listOf("Жим штанги лёжа", "Жим гантелей лёжа", "Жим гантелей на наклонной скамье", "Разведение гантелей лёжа", "Отжимания от пола", "Сведение рук в тренажёре", "Отжимания узким хватом", "Отжимания широким хватом", "Отжимания с постановкой ног выше", "Отжимания с постановкой рук выше", "Отжимания с колен", "Алмазные отжимания", "Отжимания с хлопком", "Отжимания на брусьях", "Отжимания на кольцах", "Отжимания в стойке на руках") -> "Грудь"
+    in listOf("Становая тяга", "Румынская тяга", "Тяга штанги в наклоне", "Тяга верхнего блока", "Горизонтальная тяга", "Подтягивания", "Гиперэкстензия", "Подтягивания обратным хватом", "Подтягивания узким хватом", "Подтягивания широким хватом", "Австралийские подтягивания", "Подтягивания с паузой", "Супермен", "Выход силой на турнике", "Подъём переворотом") -> "Спина"
+    in listOf("Приседания со штангой", "Фронтальные приседания", "Жим ногами", "Выпады с гантелями", "Разгибание ног", "Сгибание ног", "Подъём на носки", "Приседания с собственным весом", "Приседания сумо", "Болгарские выпады", "Обратные выпады", "Выпады вперёд", "Пистолетик", "Ягодичный мост", "Ягодичный мост на одной ноге", "Подъёмы на носки стоя", "Прыжковые приседания", "Берпи", "Прыжки на скакалке") -> "Ноги"
     in listOf("Жим штанги стоя", "Жим гантелей сидя", "Подъём гантелей в стороны") -> "Плечи"
     in listOf("Сгибание рук со штангой", "Молотки с гантелями", "Разгибание рук на блоке", "Французский жим") -> "Руки"
-    in listOf("Планка", "Скручивания") -> "Пресс"
+    in listOf("Планка", "Скручивания", "Планка боковая", "Планка с касанием плеч", "Подъём коленей в висе", "Подъём прямых ног в висе", "Подъём ног лёжа", "Велосипед", "Русские скручивания", "Обратные скручивания", "Альпинист", "Удержание уголка", "L-sit") -> "Пресс"
     in listOf("Беговая дорожка", "Велотренажёр", "Эллиптический тренажёр", "Гребной тренажёр") -> "Кардио"
     else -> "Другое"
 }
@@ -143,8 +152,16 @@ fun IronLogApp(context: Context) {
     }
     fun persist(value: List<Workout>) { workouts = value; save(context, value) }
     LaunchedEffect(running, seconds) {
-        while (running && seconds > 0) { delay(1000); seconds-- }
-        if (seconds == 0) running = false
+        if (running && seconds > 0) {
+            delay(1000)
+            seconds--
+        } else if (running && seconds == 0) {
+            running = false
+            val tone = ToneGenerator(AudioManager.STREAM_ALARM, 100)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 850)
+            delay(900)
+            tone.release()
+        }
     }
     MaterialTheme(colorScheme = lightColorScheme(primary = Ink, secondary = Accent, background = Paper, surface = Color.White)) {
         Scaffold(containerColor = Paper, bottomBar = {
@@ -230,6 +247,9 @@ fun IronLogApp(context: Context) {
                         Metric("ВСЕГО ТРЕНИРОВОК", workouts.size.toString(), Modifier.fillMaxWidth())
                         Metric("ОБЩИЙ ТОННАЖ", "%.1f кг".format(workouts.sumOf { it.volume }), Modifier.fillMaxWidth())
                         Metric("ПОДХОДОВ", workouts.sumOf { w -> w.exercises.sumOf { it.sets.size } }.toString(), Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(14.dp)); Text("ДИНАМИКА ОБЪЁМА", fontSize = 11.sp, letterSpacing = 2.sp, color = Muted)
+                        Spacer(Modifier.height(8.dp)); ProgressChart(workouts)
+                        Text("Каждая точка — отдельная тренировка. Объём: кг × повторения.", color = Muted, fontSize = 11.sp)
                         Spacer(Modifier.height(14.dp)); Text("ЛИЧНЫЕ РЕКОРДЫ", fontSize = 11.sp, letterSpacing = 2.sp, color = Muted)
                         workouts.flatMap { it.exercises }.groupBy { it.name }.forEach { (exercise, entries) ->
                             val best = entries.flatMap { it.sets }.maxOfOrNull { it.weight.toDoubleOrNull() ?: 0.0 } ?: 0.0
@@ -267,6 +287,7 @@ fun IronLogApp(context: Context) {
                             Spacer(Modifier.width(5.dp))
                             OutlinedTextField(s.reps, { v -> logs = logs.toMutableList().also { a -> val b = a[i].sets.toMutableList(); b[j] = b[j].copy(reps = v); a[i] = a[i].copy(sets = b) } },
                                 Modifier.weight(1f), label = { Text("повт.") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                            TextButton(onClick = { logs = logs.toMutableList().also { a -> a[i] = a[i].copy(sets = a[i].sets.filterIndexed { index, _ -> index != j }) } }) { Text("×") }
                         }
                     }
                     Row {
@@ -277,7 +298,10 @@ fun IronLogApp(context: Context) {
                 TextButton(onClick = { picker = true }) { Text("+ ДОБАВИТЬ УПРАЖНЕНИЕ") }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Отдых: " + (seconds / 60) + ":" + "%02d".format(seconds % 60), color = Accent, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { seconds = 90; running = true }) { Text("90 сек") }
+                    TextButton(onClick = { seconds = 30; running = true }) { Text("30с") }
+                    TextButton(onClick = { seconds = 60; running = true }) { Text("60с") }
+                    TextButton(onClick = { seconds = 90; running = true }) { Text("90с") }
+                    TextButton(onClick = { seconds = 120; running = true }) { Text("120с") }
                     TextButton(onClick = { running = !running }) { Text(if (running) "Пауза" else "Старт") }
                     TextButton(onClick = { seconds = 0; running = false }) { Text("Сброс") }
                 }
@@ -309,6 +333,29 @@ fun IronLogApp(context: Context) {
         }
     }
 }
+@Composable private fun ProgressChart(workouts: List<Workout>) {
+    val points = workouts.sortedBy { it.date }.takeLast(10).map { it.volume.toFloat() }
+    if (points.isEmpty()) {
+        Box(Modifier.fillMaxWidth().height(130.dp), contentAlignment = Alignment.Center) { Text("Недостаточно данных для графика", color = Muted, fontSize = 12.sp) }
+        return
+    }
+    val maxValue = (points.maxOrNull() ?: 1f).coerceAtLeast(1f)
+    Canvas(Modifier.fillMaxWidth().height(150.dp)) {
+        val left = 12f
+        val right = size.width - 12f
+        val top = 12f
+        val bottom = size.height - 18f
+        drawLine(Muted.copy(alpha = 0.35f), Offset(left, bottom), Offset(right, bottom), 1.5f)
+        val coords = points.mapIndexed { index, value ->
+            val x = if (points.size == 1) (left + right) / 2f else left + (right - left) * index / (points.size - 1)
+            val y = bottom - (bottom - top) * (value / maxValue)
+            Offset(x, y)
+        }
+        coords.zipWithNext().forEach { (a, b) -> drawLine(Accent, a, b, 4f) }
+        coords.forEach { drawCircle(Accent, 6f, it) }
+    }
+}
+
 @Composable private fun Metric(label: String, value: String, modifier: Modifier = Modifier) {
     Card(modifier.padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(13.dp)) {
         Column(Modifier.padding(15.dp)) { Text(label, fontSize = 10.sp, letterSpacing = 1.sp, color = Muted); Text(value, fontSize = 21.sp, fontWeight = FontWeight.Black, color = Ink) }
